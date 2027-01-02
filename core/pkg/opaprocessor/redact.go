@@ -705,6 +705,8 @@ type argState struct {
 	// etcdctlUser is how much of etcdctl user add NAME:PASSWORD has been read.
 	etcdctl     bool
 	etcdctlUser int
+	// etcdctlValue is set when the next word is the value of an etcdctl option.
+	etcdctlValue bool
 	// groupDepth counts the ( groups opened by the words so far and not yet
 	// closed, so a ) ending a masked value is kept.
 	groupDepth int
@@ -1510,6 +1512,10 @@ func (s *argState) nextWithSplit(word string, splitDepth int) {
 	switch {
 	case base == "etcdctl":
 		s.etcdctl = true
+	case s.etcdctlValue:
+		s.etcdctlValue = false
+	case s.etcdctl && isEtcdctlValueOption(word):
+		s.etcdctlValue = true
 	case s.etcdctl && word == "user":
 		s.etcdctlUser = 1
 	case s.etcdctlUser == 1 && word == "add":
@@ -1780,6 +1786,7 @@ func lftpCommand(name string) (command string, ok bool) {
 // addUserClient reads the options of the named client from here on.
 func (s *argState) addUserClient(name string) {
 	s.curl = s.curl || name == "curl"
+	s.etcdctl = s.etcdctl || name == "etcdctl"
 	s.lftp = s.lftp || name == "lftp"
 	s.addUserFlags(userPasswordClients[name])
 }
@@ -1901,8 +1908,19 @@ func (s *argState) redactScriptArg(word string) string {
 // --cookie=name=SECRET, and the password in a user flag such as curl
 // -uuser:SECRET, --user=user:SECRET or smbclient -Uuser%SECRET, and otherwise
 // redacts word like any other argument.
+// isEtcdctlValueOption reports whether word is an etcdctl option that takes
+// the next word as its value.
+func isEtcdctlValueOption(word string) bool {
+	switch word {
+	case "--endpoints", "--cacert", "--cert", "--key", "--user", "--password", "--discovery-srv",
+		"--dial-timeout", "--command-timeout", "--keepalive-time", "--keepalive-timeout", "-w", "--write-out":
+		return true
+	}
+	return false
+}
+
 func (s *argState) redactToolArg(word string) string {
-	if s.etcdctlUser == 2 && !strings.HasPrefix(word, "-") {
+	if s.etcdctlUser == 2 && !s.etcdctlValue && !strings.HasPrefix(word, "-") {
 		return redactUserPasswordAt(word, ":", s.depth)
 	}
 	if masked, ok := s.redactClientFlag(word); ok {

@@ -16,3 +16,14 @@ func TestRedactArg_EtcdctlUserAdd(t *testing.T) {
 		assert.Equal(t, tt.want, redactArg(tt.in), tt.in)
 	}
 }
+
+func TestRedactArg_EtcdctlUserAddReview(t *testing.T) {
+	for _, in := range []string{
+		"docker run --entrypoint=etcdctl etcd:v3 user add me:" + fake,
+		"etcdctl --endpoints http://localhost:2379 user add me:" + fake,
+		"etcdctl user --endpoints http://h:2379 add me:" + fake,
+		"etcdctl user add --endpoints http://h:2379 me:" + fake,
+	} {
+		assert.NotContains(t, redactArg(in), fake, in)
+	}
+}
