@@ -497,11 +497,12 @@ var clientPasswordFlags = map[string]passwordFlag{
 	"sqlcmd":      {"-P", true, ""},
 	"bcp":         {"-P", true, ""},
 	// The archive tools. zip also reads -P in a group, as in zip -rP SECRET.
-	"zip":   {"-P", true, "0123456789DFTeguqrjmvP:"},
-	"unzip": {"-P", true, "bflnopqCLjuvP:"},
+	"zip":   {"-P", true, "0123456789ABcdDeEfFghjJklLmoqrSTuvwXyzb:n:P:t:"},
+	"unzip": {"-P", true, "ZcfhlptuzabBCDjKLMnoqsUVWXd:P:"},
 	"7z":    {"-p", true, ""},
 	"7za":   {"-p", true, ""},
 	"7zr":   {"-p", true, ""},
+	"7zz":   {"-p", true, ""},
 	// The MongoDB shells and tools take -p as the password, -p=SECRET too;
 	// their port is --port.
 	"mongosh":      {"-p", true, ""},
@@ -1440,6 +1441,10 @@ func (s *argState) nextWithSplit(word string, splitDepth int) {
 					s.passwordFlags = map[string]bool{}
 				}
 				s.passwordFlags[pf.flag] = s.passwordFlags[pf.flag] || pf.attached
+				// 7-Zip does not tell -P from -p.
+				if strings.HasPrefix(name, "7z") {
+					s.passwordFlags["-P"] = true
+				}
 				if pf.options != "" {
 					s.groupedFlags = append(s.groupedFlags, pf)
 				}

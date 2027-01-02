@@ -17,3 +17,17 @@ func TestRedactArg_ArchivePasswords(t *testing.T) {
 		assert.Equal(t, tt.want, redactArg(tt.in), tt.in)
 	}
 }
+
+func TestRedactArg_ArchivePasswordsReview(t *testing.T) {
+	for _, in := range []string{
+		"unzip -tP " + fake + " a.zip",
+		"unzip -tP" + fake + " a.zip",
+		"zip -XP " + fake + " a.zip f",
+		"zip -ryP " + fake + " a.zip d",
+		"7z a -P" + fake + " a.7z f",
+		"7z a -P " + fake + " a.7z f",
+		"7zz a -p" + fake + " a.7z f",
+	} {
+		assert.NotContains(t, redactArg(in), fake, in)
+	}
+}
