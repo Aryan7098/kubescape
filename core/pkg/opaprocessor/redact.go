@@ -699,6 +699,11 @@ type argState struct {
 	// pendingUser holds those characters when the next word is the value
 	// of a user flag.
 	pendingUser string
+	// vault and mc are set after those commands. vaultToken is set after
+	// vault login, and mcArgs counts the words of mc alias set left to read,
+	// the last of which is the secret key.
+	vault, vaultToken, mc, mcAlias bool
+	mcArgs                         int
 	// groupDepth counts the ( groups opened by the words so far and not yet
 	// closed, so a ) ending a masked value is kept.
 	groupDepth int
@@ -712,6 +717,8 @@ type argState struct {
 // registryClients log in to a registry with -p as the password, but only in
 // their login command: docker run -p is a port.
 var registryClients = map[string]struct{}{
+	// az login takes -p as the password, like a registry login.
+	"az":      {},
 	"docker":  {},
 	"podman":  {},
 	"buildah": {},
@@ -1501,6 +1508,20 @@ func (s *argState) nextWithSplit(word string, splitDepth int) {
 		s.sshpassOptions = true
 	}
 	s.started = !shellGroup && (s.started || strings.HasPrefix(word, "-") || !assignment)
+	isFlag := strings.HasPrefix(word, "-")
+	s.vaultToken = s.vault && word == "login" || s.vaultToken && isFlag
+	s.vault = s.vault || base == "vault"
+	switch {
+	case s.mcArgs > 0:
+		if !isFlag {
+			s.mcArgs--
+		}
+	case s.mcAlias && word == "set":
+		// ALIAS URL ACCESSKEY SECRETKEY
+		s.mcArgs = 4
+	}
+	s.mcAlias = s.mc && word == "alias"
+	s.mc = s.mc || base == "mc"
 	_, clientPassword := s.passwordFlags[word]
 	for _, pf := range s.groupedFlags {
 		if attached, ok := getoptValue(word, pf.options, pf.flag[1]); ok && attached == "" {
@@ -1886,6 +1907,10 @@ func (s *argState) redactScriptArg(word string) string {
 // -uuser:SECRET, --user=user:SECRET or smbclient -Uuser%SECRET, and otherwise
 // redacts word like any other argument.
 func (s *argState) redactToolArg(word string) string {
+	// A word with '=' is a parameter of the login method, masked by its name.
+	if (s.vaultToken || s.mcArgs == 1) && !strings.HasPrefix(word, "-") && !strings.Contains(word, "=") {
+		return redactedValue
+	}
 	if masked, ok := s.redactClientFlag(word); ok {
 		return masked
 	}
