@@ -699,6 +699,8 @@ type argState struct {
 	// pendingUser holds those characters when the next word is the value
 	// of a user flag.
 	pendingUser string
+	// sqlplus is set after sqlplus, until its user/password@db argument.
+	sqlplus bool
 	// groupDepth counts the ( groups opened by the words so far and not yet
 	// closed, so a ) ending a masked value is kept.
 	groupDepth int
@@ -1501,6 +1503,8 @@ func (s *argState) nextWithSplit(word string, splitDepth int) {
 		s.sshpassOptions = true
 	}
 	s.started = !shellGroup && (s.started || strings.HasPrefix(word, "-") || !assignment)
+	// A word that is no flag is the user and password, or not one at all.
+	s.sqlplus = base == "sqlplus" || s.sqlplus && strings.HasPrefix(word, "-")
 	_, clientPassword := s.passwordFlags[word]
 	for _, pf := range s.groupedFlags {
 		if attached, ok := getoptValue(word, pf.options, pf.flag[1]); ok && attached == "" {
@@ -1886,6 +1890,10 @@ func (s *argState) redactScriptArg(word string) string {
 // -uuser:SECRET, --user=user:SECRET or smbclient -Uuser%SECRET, and otherwise
 // redacts word like any other argument.
 func (s *argState) redactToolArg(word string) string {
+	// A leading / is an option such as /nolog, not a password.
+	if s.sqlplus && strings.Index(word, "/") > 0 {
+		return redactUserPasswordAt(word, "/", s.depth)
+	}
 	if masked, ok := s.redactClientFlag(word); ok {
 		return masked
 	}
