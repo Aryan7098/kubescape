@@ -15,3 +15,13 @@ func TestRedactArg_RcloneConfig(t *testing.T) {
 		assert.Equal(t, tt.want, redactArg(tt.in), tt.in)
 	}
 }
+
+func TestRedactArg_RcloneConfigReview(t *testing.T) {
+	for _, in := range []string{
+		"rclone config create r b2 account a key " + fake,
+		"rclone config create r azureblob sas_url " + fake,
+		"rclone config create r sftp key_pem " + fake,
+	} {
+		assert.NotContains(t, redactArg(in), fake, in)
+	}
+}

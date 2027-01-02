@@ -1513,7 +1513,7 @@ func (s *argState) nextWithSplit(word string, splitDepth int) {
 		}
 	}
 	clientPassword = clientPassword || s.sshpassValue && sshpassOpt == 'p'
-	clientPassword = clientPassword || s.rcloneConfig && (word == "pass" || isSecretName(word))
+	clientPassword = clientPassword || s.rcloneConfig && (isRcloneSecretOption(word) || isSecretName(word))
 	valueRequired := isValueRequiredFlag(word)
 	// -password is an attached password only when the command itself is mysql.
 	// Behind a wrapper it may be the flag of another program.
@@ -1891,6 +1891,16 @@ func (s *argState) redactScriptArg(word string) string {
 // --cookie=name=SECRET, and the password in a user flag such as curl
 // -uuser:SECRET, --user=user:SECRET or smbclient -Uuser%SECRET, and otherwise
 // redacts word like any other argument.
+// isRcloneSecretOption reports whether name is an rclone option that holds a
+// credential under a name isSecretName does not know.
+func isRcloneSecretOption(name string) bool {
+	switch name {
+	case "pass", "password2", "key", "key_pem", "key_file_pass", "sas_url":
+		return true
+	}
+	return false
+}
+
 func (s *argState) redactToolArg(word string) string {
 	if masked, ok := s.redactClientFlag(word); ok {
 		return masked
