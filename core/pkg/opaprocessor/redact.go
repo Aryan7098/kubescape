@@ -3,6 +3,8 @@ package opaprocessor
 import (
 	"encoding/json"
 	"maps"
+	"mvdan.cc/sh/v3/syntax"
+	"path"
 	"reflect"
 	"regexp"
 	"slices"
@@ -2081,34 +2083,118 @@ func redactShellAt(script string, depth int) string {
 	return redactShellStateAt(script, argState{declared: depth > 0}, depth)
 }
 
-// A password can also reach a command on its input, from echo or printf
-// through a pipe, or from a here-string.
-var (
-	pipedSecretPattern = regexp.MustCompile(`(\b(?:echo|printf)[ \t]+)((?:"[^"]*"|'[^']*'|[^|;&<>"'\n])+?)([ \t]*\|[ \t]*(?:` +
-		`(?:sudo[ \t]+(?:-[A-Za-z]+[ \t]+)*)?(?:chpasswd|smbpasswd)\b|sudo[ \t]+(?:-[A-Za-z]+[ \t]+)*-[A-Za-z]*S\b|[^|;&\n]*--password-stdin\b))`)
-	hereSecretPattern = regexp.MustCompile(`((?:\bchpasswd|\bsmbpasswd|\bsudo[ \t]+-S|--password-stdin)\b[^|;&<\n]*<<<[ \t]*)("[^"]*"|'[^']*'|[^\s|;&<>]+)`)
-	// A variable name alone, as in echo "$PASSWORD", gives nothing away.
-	variablePattern = regexp.MustCompile(`^"?\$\{?\w+\}?"?$`)
-)
+// A variable name alone, as in echo "$PASSWORD", gives nothing away.
+var variablePattern = regexp.MustCompile(`^"?\$(\w+|\{\w+\})"?$`)
 
+// redactInputSecrets masks a password that reaches a command on its input,
+// from echo or printf through a pipe, or from a here-string. It replaces only
+// those words, so quotes and groups around them stay as written.
 func redactInputSecrets(script string) string {
-	for _, pattern := range []*regexp.Regexp{pipedSecretPattern, hereSecretPattern} {
-		script = pattern.ReplaceAllStringFunc(script, func(match string) string {
-			m := pattern.FindStringSubmatch(match)
-			if variablePattern.MatchString(m[2]) {
-				return match
+	if !strings.Contains(script, "passwd") && !strings.Contains(script, "sudo") && !strings.Contains(script, "--password-stdin") {
+		return script
+	}
+	file, err := syntax.NewParser().Parse(strings.NewReader(script), "")
+	if err != nil {
+		return script
+	}
+	secrets := map[int]int{}
+	mask := func(word *syntax.Word) {
+		start, end := int(word.Pos().Offset()), int(word.End().Offset())
+		if !variablePattern.MatchString(script[start:end]) {
+			secrets[start] = end
+		}
+	}
+	words := func(call *syntax.CallExpr) []string {
+		out := make([]string, len(call.Args))
+		for i, word := range call.Args {
+			out[i] = shellUnquote(script[word.Pos().Offset():word.End().Offset()])
+		}
+		return out
+	}
+	// reads reports whether a command under node takes a password as input.
+	reads := func(node syntax.Node) (found bool) {
+		syntax.Walk(node, func(n syntax.Node) bool {
+			if call, ok := n.(*syntax.CallExpr); ok {
+				found = found || readsPassword(words(call))
 			}
-			return m[1] + redactedValue + strings.Join(m[3:], "")
+			return true
 		})
+		return found
+	}
+	syntax.Walk(file, func(node syntax.Node) bool {
+		switch n := node.(type) {
+		case *syntax.BinaryCmd:
+			if (n.Op == syntax.Pipe || n.Op == syntax.PipeAll) && reads(n.Y) {
+				syntax.Walk(n.X, func(m syntax.Node) bool {
+					call, ok := m.(*syntax.CallExpr)
+					if !ok || len(call.Args) == 0 {
+						return true
+					}
+					if name := path.Base(words(call)[0]); name != "echo" && name != "printf" {
+						return true
+					}
+					for i, word := range call.Args[1:] {
+						if !strings.HasPrefix(words(call)[i+1], "-") {
+							mask(word)
+						}
+					}
+					return false
+				})
+			}
+		case *syntax.Stmt:
+			if call, ok := n.Cmd.(*syntax.CallExpr); ok && readsPassword(words(call)) {
+				for _, r := range n.Redirs {
+					if r.Op == syntax.WordHdoc {
+						mask(r.Word)
+					}
+				}
+			}
+		}
+		return true
+	})
+	// From the end, so the earlier offsets still hold.
+	starts := slices.Sorted(maps.Keys(secrets))
+	for _, start := range slices.Backward(starts) {
+		script = script[:start] + redactedValue + script[secrets[start]:]
 	}
 	return script
 }
 
+// readsPassword reports whether the command words read a password from their
+// input.
+func readsPassword(words []string) bool {
+	if slices.Contains(words, "--password-stdin") {
+		return true
+	}
+	if len(words) == 0 {
+		return false
+	}
+	switch path.Base(words[0]) {
+	case "chpasswd", "smbpasswd":
+		return true
+	case "sudo":
+		spec := knownWrapperValueOpts["sudo"]
+		for i := 1; i < len(words); i++ {
+			word := words[i]
+			if !strings.HasPrefix(word, "-") {
+				return readsPassword(words[i:])
+			}
+			if word == "--stdin" || !strings.HasPrefix(word, "--") && strings.Contains(word, "S") {
+				return true
+			}
+			if wrapperTakesNextValue(spec, word) {
+				i++
+			}
+		}
+	}
+	return false
+}
+
 func redactShellStateAt(script string, state argState, depth int) string {
-	script = redactInputSecrets(script)
 	if !redactionWithinLimits(script, depth) {
 		return redactedValue
 	}
+	script = redactInputSecrets(script)
 	state.depth = depth
 	if !state.lftpScript {
 		script = mapLftpInput(script, func(input string) []lftpEdit {
