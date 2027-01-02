@@ -326,6 +326,9 @@ func redactWordAt(word string, depth int) string {
 		return m[1] + ": " + redactedValue
 	}
 	if name, value, ok := strings.Cut(word, "="); ok && assignmentNamePattern.MatchString(name) {
+		if name == "ETCDCTL_USER" {
+			return name + "=" + redactUserPasswordAt(value, ":", depth+1)
+		}
 		if value != "" && (!isBool(value) || isPasswordName(name)) && isSecretName(name) {
 			return name + "=" + redactedValue
 		}
@@ -699,6 +702,9 @@ type argState struct {
 	// pendingUser holds those characters when the next word is the value
 	// of a user flag.
 	pendingUser string
+	// etcdctlUser is how much of etcdctl user add NAME:PASSWORD has been read.
+	etcdctl     bool
+	etcdctlUser int
 	// groupDepth counts the ( groups opened by the words so far and not yet
 	// closed, so a ) ending a masked value is kept.
 	groupDepth int
@@ -1501,6 +1507,16 @@ func (s *argState) nextWithSplit(word string, splitDepth int) {
 		s.sshpassOptions = true
 	}
 	s.started = !shellGroup && (s.started || strings.HasPrefix(word, "-") || !assignment)
+	switch {
+	case base == "etcdctl":
+		s.etcdctl = true
+	case s.etcdctl && word == "user":
+		s.etcdctlUser = 1
+	case s.etcdctlUser == 1 && word == "add":
+		s.etcdctlUser = 2
+	case !strings.HasPrefix(word, "-"):
+		s.etcdctlUser = 0
+	}
 	_, clientPassword := s.passwordFlags[word]
 	for _, pf := range s.groupedFlags {
 		if attached, ok := getoptValue(word, pf.options, pf.flag[1]); ok && attached == "" {
@@ -1886,6 +1902,9 @@ func (s *argState) redactScriptArg(word string) string {
 // -uuser:SECRET, --user=user:SECRET or smbclient -Uuser%SECRET, and otherwise
 // redacts word like any other argument.
 func (s *argState) redactToolArg(word string) string {
+	if s.etcdctlUser == 2 && !strings.HasPrefix(word, "-") {
+		return redactUserPasswordAt(word, ":", s.depth)
+	}
 	if masked, ok := s.redactClientFlag(word); ok {
 		return masked
 	}
