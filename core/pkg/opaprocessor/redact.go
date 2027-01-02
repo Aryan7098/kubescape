@@ -704,6 +704,8 @@ type argState struct {
 	// the last of which is the secret key.
 	vault, vaultToken, mc, mcAlias bool
 	mcArgs                         int
+	// mcValue is set when the next word is the value of an mc option.
+	mcValue bool
 	// groupDepth counts the ( groups opened by the words so far and not yet
 	// closed, so a ) ending a masked value is kept.
 	groupDepth int
@@ -1513,7 +1515,12 @@ func (s *argState) nextWithSplit(word string, splitDepth int) {
 	s.vault = s.vault || base == "vault"
 	switch {
 	case s.mcArgs > 0:
-		if !isFlag {
+		switch {
+		case s.mcValue:
+			s.mcValue = false
+		case isMcValueOption(word):
+			s.mcValue = true
+		case !isFlag:
 			s.mcArgs--
 		}
 	case s.mcAlias && word == "set":
@@ -1906,9 +1913,20 @@ func (s *argState) redactScriptArg(word string) string {
 // --cookie=name=SECRET, and the password in a user flag such as curl
 // -uuser:SECRET, --user=user:SECRET or smbclient -Uuser%SECRET, and otherwise
 // redacts word like any other argument.
+// isMcValueOption reports whether word is an mc option that takes the next
+// word as its value.
+func isMcValueOption(word string) bool {
+	switch word {
+	case "--api", "--path", "--config-dir", "-C", "--limit-upload", "--limit-download", "--resolve", "--custom-header", "-H":
+		return true
+	}
+	return false
+}
+
 func (s *argState) redactToolArg(word string) string {
-	// A word with '=' is a parameter of the login method, masked by its name.
-	if (s.vaultToken || s.mcArgs == 1) && !strings.HasPrefix(word, "-") && !strings.Contains(word, "=") {
+	// For vault a word with '=' is a parameter of the login method, masked by
+	// its name. An mc secret key may end in '='.
+	if (s.vaultToken && !strings.Contains(word, "=") || s.mcArgs == 1 && !s.mcValue) && !strings.HasPrefix(word, "-") {
 		return redactedValue
 	}
 	if masked, ok := s.redactClientFlag(word); ok {
