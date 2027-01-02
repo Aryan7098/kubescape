@@ -700,7 +700,7 @@ type argState struct {
 	// of a user flag.
 	pendingUser string
 	// sqlplus is set after sqlplus, until its user/password@db argument.
-	sqlplus bool
+	sqlplus, sqlplusValue bool
 	// groupDepth counts the ( groups opened by the words so far and not yet
 	// closed, so a ) ending a masked value is kept.
 	groupDepth int
@@ -1504,7 +1504,19 @@ func (s *argState) nextWithSplit(word string, splitDepth int) {
 	}
 	s.started = !shellGroup && (s.started || strings.HasPrefix(word, "-") || !assignment)
 	// A word that is no flag is the user and password, or not one at all.
-	s.sqlplus = base == "sqlplus" || s.sqlplus && strings.HasPrefix(word, "-")
+	switch {
+	case base == "sqlplus":
+		s.sqlplus, s.sqlplusValue = true, false
+	case s.sqlplusValue:
+		s.sqlplusValue = false
+	case s.sqlplus && strings.HasPrefix(word, "-"):
+		switch strings.ToUpper(word) {
+		case "-C", "-COMPATIBILITY", "-M", "-MARKUP", "-R", "-RESTRICT":
+			s.sqlplusValue = true
+		}
+	default:
+		s.sqlplus = false
+	}
 	_, clientPassword := s.passwordFlags[word]
 	for _, pf := range s.groupedFlags {
 		if attached, ok := getoptValue(word, pf.options, pf.flag[1]); ok && attached == "" {
@@ -1890,12 +1902,19 @@ func (s *argState) redactScriptArg(word string) string {
 // -uuser:SECRET, --user=user:SECRET or smbclient -Uuser%SECRET, and otherwise
 // redacts word like any other argument.
 func (s *argState) redactToolArg(word string) string {
-	// A leading / is an option such as /nolog, not a password.
-	if s.sqlplus && strings.Index(word, "/") > 0 {
-		return redactUserPasswordAt(word, "/", s.depth)
-	}
 	if masked, ok := s.redactClientFlag(word); ok {
 		return masked
+	}
+	// user/password@db: the database stays. A leading / is an option such as
+	// /nolog, and @ starts a script.
+	if s.sqlplus && !strings.HasPrefix(word, "-") && !strings.HasPrefix(word, "@") {
+		if i := strings.IndexByte(word, '/'); i > 0 && i < len(word)-1 {
+			end := len(word)
+			if at := strings.LastIndexByte(word, '@'); at > i {
+				end = at
+			}
+			return word[:i+1] + redactedValue + word[end:]
+		}
 	}
 	return redactArgAt(word, s.depth)
 }
