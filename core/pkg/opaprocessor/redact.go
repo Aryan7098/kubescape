@@ -2081,7 +2081,31 @@ func redactShellAt(script string, depth int) string {
 	return redactShellStateAt(script, argState{declared: depth > 0}, depth)
 }
 
+// A password can also reach a command on its input, from echo or printf
+// through a pipe, or from a here-string.
+var (
+	pipedSecretPattern = regexp.MustCompile(`(\b(?:echo|printf)[ \t]+)((?:"[^"]*"|'[^']*'|[^|;&<>"'\n])+?)([ \t]*\|[ \t]*(?:` +
+		`(?:sudo[ \t]+(?:-[A-Za-z]+[ \t]+)*)?(?:chpasswd|smbpasswd)\b|sudo[ \t]+(?:-[A-Za-z]+[ \t]+)*-[A-Za-z]*S\b|[^|;&\n]*--password-stdin\b))`)
+	hereSecretPattern = regexp.MustCompile(`((?:\bchpasswd|\bsmbpasswd|\bsudo[ \t]+-S|--password-stdin)\b[^|;&<\n]*<<<[ \t]*)("[^"]*"|'[^']*'|[^\s|;&<>]+)`)
+	// A variable name alone, as in echo "$PASSWORD", gives nothing away.
+	variablePattern = regexp.MustCompile(`^"?\$\{?\w+\}?"?$`)
+)
+
+func redactInputSecrets(script string) string {
+	for _, pattern := range []*regexp.Regexp{pipedSecretPattern, hereSecretPattern} {
+		script = pattern.ReplaceAllStringFunc(script, func(match string) string {
+			m := pattern.FindStringSubmatch(match)
+			if variablePattern.MatchString(m[2]) {
+				return match
+			}
+			return m[1] + redactedValue + strings.Join(m[3:], "")
+		})
+	}
+	return script
+}
+
 func redactShellStateAt(script string, state argState, depth int) string {
+	script = redactInputSecrets(script)
 	if !redactionWithinLimits(script, depth) {
 		return redactedValue
 	}
