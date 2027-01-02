@@ -1,6 +1,7 @@
 package attestation
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -13,6 +14,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // PayloadType is the DSSE payload type of an in-toto statement.
@@ -189,13 +191,20 @@ func decodeBase64(value string) ([]byte, error) {
 }
 
 func firstPEMBlock(data []byte, want ...string) (*pem.Block, error) {
-	rest := data
+	// pem.Decode does not see a block behind a byte order mark, which some
+	// editors write.
+	rest := bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	var found []string
 	for {
 		var block *pem.Block
 		block, rest = pem.Decode(rest)
 		if block == nil {
+			if len(found) > 0 {
+				return nil, fmt.Errorf("found a %s block, expected one of: %v", strings.Join(found, ", "), want)
+			}
 			return nil, fmt.Errorf("no PEM block found, expected one of: %v", want)
 		}
+		found = append(found, block.Type)
 		for _, w := range want {
 			if block.Type == w {
 				return block, nil
