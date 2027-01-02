@@ -699,6 +699,9 @@ type argState struct {
 	// pendingUser holds those characters when the next word is the value
 	// of a user flag.
 	pendingUser string
+	// mysqladmin is set after mysqladmin, whose password command takes the
+	// new password as the next word.
+	mysqladmin bool
 	// groupDepth counts the ( groups opened by the words so far and not yet
 	// closed, so a ) ending a masked value is kept.
 	groupDepth int
@@ -1501,6 +1504,7 @@ func (s *argState) nextWithSplit(word string, splitDepth int) {
 		s.sshpassOptions = true
 	}
 	s.started = !shellGroup && (s.started || strings.HasPrefix(word, "-") || !assignment)
+	s.mysqladmin = s.mysqladmin || base == "mysqladmin"
 	_, clientPassword := s.passwordFlags[word]
 	for _, pf := range s.groupedFlags {
 		if attached, ok := getoptValue(word, pf.options, pf.flag[1]); ok && attached == "" {
@@ -1508,6 +1512,7 @@ func (s *argState) nextWithSplit(word string, splitDepth int) {
 		}
 	}
 	clientPassword = clientPassword || s.sshpassValue && sshpassOpt == 'p'
+	clientPassword = clientPassword || s.mysqladmin && word == "password"
 	valueRequired := isValueRequiredFlag(word)
 	// -password is an attached password only when the command itself is mysql.
 	// Behind a wrapper it may be the flag of another program.
