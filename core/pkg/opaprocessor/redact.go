@@ -3,7 +3,6 @@ package opaprocessor
 import (
 	"encoding/json"
 	"maps"
-	"mvdan.cc/sh/v3/syntax"
 	"path"
 	"reflect"
 	"regexp"
@@ -19,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"mvdan.cc/sh/v3/syntax"
 )
 
 const (
