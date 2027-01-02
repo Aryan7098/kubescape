@@ -496,6 +496,12 @@ var clientPasswordFlags = map[string]passwordFlag{
 	"ldapexop":    {"-w", true, ldapOptions},
 	"sqlcmd":      {"-P", true, ""},
 	"bcp":         {"-P", true, ""},
+	// The archive tools. zip also reads -P in a group, as in zip -rP SECRET.
+	"zip":   {"-P", true, "0123456789DFTeguqrjmvP:"},
+	"unzip": {"-P", true, "bflnopqCLjuvP:"},
+	"7z":    {"-p", true, ""},
+	"7za":   {"-p", true, ""},
+	"7zr":   {"-p", true, ""},
 	// The MongoDB shells and tools take -p as the password, -p=SECRET too;
 	// their port is --port.
 	"mongosh":      {"-p", true, ""},
