@@ -712,6 +712,7 @@ type argState struct {
 // registryClients log in to a registry with -p as the password, but only in
 // their login command: docker run -p is a port.
 var registryClients = map[string]struct{}{
+	"cosign":  {},
 	"docker":  {},
 	"podman":  {},
 	"buildah": {},
