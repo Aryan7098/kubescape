@@ -699,6 +699,8 @@ type argState struct {
 	// pendingUser holds those characters when the next word is the value
 	// of a user flag.
 	pendingUser string
+	// cosign is set after cosign, whose -t takes a value.
+	cosign bool
 	// groupDepth counts the ( groups opened by the words so far and not yet
 	// closed, so a ) ending a masked value is kept.
 	groupDepth int
@@ -726,6 +728,7 @@ var registryClients = map[string]struct{}{
 // login run, so that word is not their subcommand. Any other option, such as
 // --debug, takes none.
 var registryValueOptions = map[string]struct{}{
+	"--timeout": {}, "--output-file": {},
 	// docker
 	"-c": {}, "--context": {}, "-H": {}, "--host": {}, "--config": {},
 	"-l": {}, "--log-level": {}, "--tlscacert": {}, "--tlscert": {}, "--tlskey": {},
@@ -1355,7 +1358,7 @@ func (s *argState) nextWithSplit(word string, splitDepth int) {
 	// a subcommand itself.
 	registryValue := s.registryValue
 	_, valueOption := registryValueOptions[word]
-	valueOption = valueOption || takesNextValue(word)
+	valueOption = valueOption || takesNextValue(word) || s.cosign && word == "-t"
 	s.registryValue = valueOption && !registryValue
 	runValue := s.runValue
 	s.runValue = s.registry && !runValue && takesRunValue(word)
@@ -1448,6 +1451,7 @@ func (s *argState) nextWithSplit(word string, splitDepth int) {
 		// Another run option value, as in -e podman, does not replace a
 		// client chosen as the entrypoint.
 		otherValue := runValue && s.entrypoint && !entrypointValue
+		s.cosign = s.cosign || name == "cosign"
 		switch _, client := registryClients[name]; {
 		case client && !registryValue && !otherValue:
 			s.registry, s.registryOther = true, false
